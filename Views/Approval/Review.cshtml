@@ -1,0 +1,330 @@
+@model P2PApprovalSystem.Models.PurchaseRequest
+
+@{
+    ViewData["Title"] = "Purchase Approval Review";
+    var decision = (string)ViewBag.Decision;
+    bool isReject = decision == "Reject";
+}
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Purchase Approval Review</title>
+
+    <style>
+
+        body{
+            margin:0;
+            background:#f3f5f9;
+            font-family:'Segoe UI',Arial,sans-serif;
+        }
+
+        .container{
+            width:900px;
+            margin:40px auto;
+        }
+
+        .card{
+            background:#fff;
+            border-radius:12px;
+            box-shadow:0 4px 12px rgba(0,0,0,.08);
+            overflow:hidden;
+        }
+
+        .header{
+            background:#1f3b73;
+            color:white;
+            padding:22px 30px;
+        }
+
+        .content{
+            padding:30px;
+        }
+
+        table{
+            width:100%;
+            border-collapse:collapse;
+        }
+
+        td{
+            padding:14px;
+            border-bottom:1px solid #eee;
+        }
+
+        td:first-child{
+            width:40%;
+            color:#666;
+            font-weight:600;
+        }
+
+        td:last-child{
+            font-weight:600;
+        }
+
+        textarea{
+            width:100%;
+            min-height:120px;
+            padding:12px;
+            border-radius:8px;
+            border:1px solid #ccc;
+            font-size:15px;
+            resize:vertical;
+            box-sizing:border-box;
+        }
+
+        .remarks{
+            margin-top:30px;
+        }
+
+        .buttons{
+            margin-top:35px;
+            text-align:center;
+        }
+
+        button{
+            padding:14px 30px;
+            border:none;
+            border-radius:8px;
+            color:white;
+            cursor:pointer;
+            font-size:15px;
+            font-weight:600;
+        }
+
+        .approve{
+            background:#1a9e5c;
+        }
+
+        .reject{
+            background:#d13438;
+        }
+
+        .approve:hover{
+            background:#15803d;
+        }
+
+        .reject:hover{
+            background:#b91c1c;
+        }
+
+        .note{
+            color:#666;
+            font-size:13px;
+            margin-top:8px;
+        }
+
+    </style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="card">
+
+<div class="header">
+
+<h2>
+
+@if(isReject)
+{
+    @:Reject Purchase Request
+}
+else
+{
+    @:Approve Purchase Request
+}
+
+</h2>
+
+</div>
+
+<div class="content">
+
+<form id="approvalForm">
+
+@Html.AntiForgeryToken()
+
+<input type="hidden"
+       name="requestId"
+       value="@Model.RequestId"/>
+
+<input type="hidden"
+       name="decision"
+       value="@decision"/>
+
+<table>
+
+<tr>
+<td>Request ID</td>
+<td>@Model.RequestId</td>
+</tr>
+
+<tr>
+<td>Vendor</td>
+<td>@Model.VendorName</td>
+</tr>
+
+<tr>
+<td>Invoice Number</td>
+<td>@Model.InvoiceNumber</td>
+</tr>
+
+<tr>
+<td>Purchase Order</td>
+<td>@Model.PurchaseOrderNumber</td>
+</tr>
+
+<tr>
+<td>Department</td>
+<td>@Model.Department</td>
+</tr>
+
+<tr>
+<td>Requester</td>
+<td>@Model.RequesterName</td>
+</tr>
+
+<tr>
+<td>Approver</td>
+<td>@Model.ApproverEmail</td>
+</tr>
+
+<tr>
+<td>Amount</td>
+<td>@Model.Currency @Model.Amount</td>
+</tr>
+
+<tr>
+<td>Request Date</td>
+<td>@Model.RequestDate</td>
+</tr>
+
+</table>
+
+<div class="remarks">
+
+<label>
+
+Remarks
+
+@if(isReject)
+{
+<span style="color:red">*</span>
+}
+
+</label>
+
+<textarea
+name="remarks"
+placeholder="Enter remarks here..."></textarea>
+
+@if(isReject)
+{
+<div class="note">
+Remarks are mandatory when rejecting this request.
+</div>
+}
+
+</div>
+
+<div class="buttons">
+
+@if(isReject)
+{
+<button
+type="button"
+class="reject"
+onclick="submitApproval()">
+
+✖ Confirm Rejection
+
+</button>
+}
+else
+{
+<button
+type="button"
+class="approve"
+onclick="submitApproval()">
+
+✔ Confirm Approval
+
+</button>
+}
+
+</div>
+
+</form>
+
+</div>
+
+</div>
+
+</div>
+
+<script>
+console.log("THIS IS THE NEW REVIEW PAGE");
+async function submitApproval(){
+
+    const token =
+        document.querySelector('input[name="__RequestVerificationToken"]').value;
+
+    const requestId =
+        document.querySelector('input[name="requestId"]').value;
+
+    const decision =
+        document.querySelector('input[name="decision"]').value;
+
+    const remarks =
+        document.querySelector('textarea[name="remarks"]').value;
+
+    if(decision==="Reject" && remarks.trim()===""){
+        alert("Remarks are mandatory for rejection.");
+        return;
+    }
+
+    const response = await fetch("/api/approval/action",{
+
+        method:"POST",
+        credentials:"same-origin",
+
+        headers:{
+            "Content-Type":"application/json",
+            "RequestVerificationToken":token
+        },
+
+        body:JSON.stringify({
+
+            requestId:requestId,
+            decision:decision,
+            remarks:remarks
+
+        })
+
+    });
+
+    if(!response.ok){
+        const text = await response.text();
+        console.error("API error", response.status, text);
+        alert("Approval failed (" + response.status + "). Check you are signed in as the designated approver.");
+        return;
+    }
+
+    const result = await response.json();
+
+    if(result.redirect){
+        window.location.href=result.redirect;
+        return;
+    }
+
+    alert(result.message);
+
+}
+
+</script>
+
+</body>
+</html> 

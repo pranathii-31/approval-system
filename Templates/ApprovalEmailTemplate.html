@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Purchase Approval Request</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f2f4f7;font-family:'Segoe UI',Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f2f4f7;padding:32px 0;">
+    <tr>
+      <td align="center">
+        <!-- CARD -->
+        <table role="presentation" width="480" cellpadding="0" cellspacing="0"
+               style="background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.08);">
+
+          <!-- Header -->
+          <tr>
+            <td style="background:#1f3b73;padding:22px 28px;">
+              <span style="color:#ffffff;font-size:18px;font-weight:600;letter-spacing:.3px;">
+                Purchase Approval Request
+              </span>
+              <div style="color:#c9d4ea;font-size:12px;margin-top:4px;">
+                Procure-to-Pay (P2P) System
+              </div>
+            </td>
+          </tr>
+
+          <!-- Status chip -->
+          <tr>
+            <td style="padding:20px 28px 0 28px;">
+              <span style="display:inline-block;background:#fff4e5;color:#b96b00;font-size:12px;
+                           font-weight:600;padding:4px 10px;border-radius:20px;">
+                ⏳ PENDING YOUR APPROVAL
+              </span>
+            </td>
+          </tr>
+
+          <!-- Details Card -->
+          <tr>
+            <td style="padding:16px 28px 8px 28px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                     style="border:1px solid #e6e9ee;border-radius:10px;">
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;width:45%;">Request ID</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{RequestId}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;">Vendor Name</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{VendorName}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;">Invoice Number</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{InvoiceNumber}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;">Purchase Order No.</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{PurchaseOrderNumber}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;">Amount</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#0a7c3d;font-size:15px;font-weight:700;text-align:right;">{{Currency}} {{Amount}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;">Department</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{Department}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#6b7280;font-size:13px;">Requester</td>
+                  <td style="padding:14px 18px;border-bottom:1px solid #eef0f4;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{RequesterName}}</td>
+                </tr>
+                <tr>
+                  <td style="padding:14px 18px;color:#6b7280;font-size:13px;">Request Date</td>
+                  <td style="padding:14px 18px;color:#111827;font-size:13px;font-weight:600;text-align:right;">{{RequestDate}}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Action buttons -->
+          <tr>
+            <td style="padding:24px 28px 8px 28px;" align="center">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="padding-right:10px;">
+                    <a href="{{ApproveUrl}}"
+                       style="background:#1a9e5c;color:#ffffff;text-decoration:none;font-size:14px;
+                              font-weight:600;padding:12px 28px;border-radius:8px;display:inline-block;">
+                       ✔ Approve
+                    </a>
+                  </td>
+                  <td style="padding-left:10px;">
+                    <a href="{{RejectUrl}}"
+                       style="background:#d13438;color:#ffffff;text-decoration:none;font-size:14px;
+                              font-weight:600;padding:12px 28px;border-radius:8px;display:inline-block;">
+                       ✘ Reject
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:18px 28px 26px 28px;">
+              <p style="color:#9aa2b1;font-size:11px;line-height:1.5;margin:0;text-align:center;">
+                You'll be asked to sign in with your Microsoft (Entra ID) work account to confirm this action.
+                Only <b>{{ApproverEmail}}</b> is authorized to approve or reject this request.
+                This link expires and cannot be reused after action is taken.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+        <!-- /CARD -->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
