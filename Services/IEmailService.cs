@@ -4,6 +4,7 @@ namespace P2PApprovalSystem.Services
 {
     public interface IEmailService
     {
-        Task SendApprovalRequestEmailAsync(PurchaseRequest request);
+        Task<(string MessageId, string Subject)> SendApprovalRequestEmailAsync(PurchaseRequest request);
+        Task SendApprovalConfirmationEmailAsync(PurchaseRequest request);
     }
 }

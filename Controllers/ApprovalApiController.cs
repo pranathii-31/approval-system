@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using P2PApprovalSystem.Data;
 using P2PApprovalSystem.Helpers;
 using P2PApprovalSystem.Models;
+using P2PApprovalSystem.Services;
 using System.Security.Claims;
 
 namespace P2PApprovalSystem.Controllers
@@ -14,10 +15,12 @@ namespace P2PApprovalSystem.Controllers
     public class ApprovalApiController : ControllerBase
     {
         private readonly AppDbContext _db;
+        private readonly IEmailService _emailService;
 
-        public ApprovalApiController(AppDbContext db)
+        public ApprovalApiController(AppDbContext db, IEmailService emailService)
         {
             _db = db;
+            _emailService = emailService;
         }
 
         [HttpPost("action")]
@@ -159,6 +162,16 @@ namespace P2PApprovalSystem.Controllers
             });
 
             await _db.SaveChangesAsync();
+
+            try
+            {
+                await _emailService.SendApprovalConfirmationEmailAsync(request);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("CONFIRMATION EMAIL ERROR");
+                Console.WriteLine(ex.ToString());
+            }
 
             Console.WriteLine("SUCCESS");
 

@@ -56,6 +56,12 @@ namespace P2PApprovalSystem.Models
         [MaxLength(255)]
         public string? ActionByEmail { get; set; }
 
+        [MaxLength(255)]
+        public string? ApprovalEmailMessageId { get; set; }
+
+        [MaxLength(500)]
+        public string? ApprovalEmailSubject { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

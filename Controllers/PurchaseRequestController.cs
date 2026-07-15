@@ -63,7 +63,11 @@ namespace P2PApprovalSystem.Controllers
 
             try
             {
-                await _emailService.SendApprovalRequestEmailAsync(request);
+                var (messageId, subject) = await _emailService.SendApprovalRequestEmailAsync(request);
+
+                request.ApprovalEmailMessageId = messageId;
+                request.ApprovalEmailSubject = subject;
+                await _db.SaveChangesAsync();
 
                 Console.WriteLine("Email sent successfully.");
             }
