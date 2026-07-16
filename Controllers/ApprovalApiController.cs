@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -9,18 +11,20 @@ using System.Security.Claims;
 
 namespace P2PApprovalSystem.Controllers
 {
-    [Authorize]
+    [Authorize(AuthenticationSchemes = $"{CookieAuthenticationDefaults.AuthenticationScheme},{JwtBearerDefaults.AuthenticationScheme}")]
     [ApiController]
     [Route("api/approval")]
     public class ApprovalApiController : ControllerBase
     {
         private readonly AppDbContext _db;
         private readonly IEmailService _emailService;
+        private readonly IConfiguration _config;
 
-        public ApprovalApiController(AppDbContext db, IEmailService emailService)
+        public ApprovalApiController(AppDbContext db, IEmailService emailService, IConfiguration config)
         {
             _db = db;
             _emailService = emailService;
+            _config = config;
         }
 
         [HttpPost("action")]
@@ -31,17 +35,21 @@ namespace P2PApprovalSystem.Controllers
             Console.WriteLine($"Request  : {dto.RequestId}");
 
             var signedInEmail = ApproverIdentity.ResolveSignedInEmail(User);
-
-            var signedInName =
-                User.FindFirstValue(ClaimTypes.Name) ?? signedInEmail;
-
-            var ip =
-                HttpContext.Connection.RemoteIpAddress?.ToString();
+            var signedInName = User.FindFirstValue(ClaimTypes.Name) ?? signedInEmail;
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
 
             Console.WriteLine($"Logged In : {signedInEmail}");
 
+            var isOutlook = User.Identity?.AuthenticationType == JwtBearerDefaults.AuthenticationScheme ||
+                            (Request.Headers.TryGetValue("Authorization", out var authHeader) &&
+                             authHeader.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase));
+
             if (string.IsNullOrWhiteSpace(signedInEmail))
             {
+                if (isOutlook)
+                {
+                    Response.Headers.Append("CARD-ACTION-STATUS", "Unable to identify signed in user.");
+                }
                 return Unauthorized(new
                 {
                     success = false,
@@ -51,6 +59,10 @@ namespace P2PApprovalSystem.Controllers
 
             if (dto.Decision != "Approve" && dto.Decision != "Reject")
             {
+                if (isOutlook)
+                {
+                    Response.Headers.Append("CARD-ACTION-STATUS", "Invalid action.");
+                }
                 return BadRequest(new
                 {
                     success = false,
@@ -63,6 +75,10 @@ namespace P2PApprovalSystem.Controllers
 
             if (request == null)
             {
+                if (isOutlook)
+                {
+                    Response.Headers.Append("CARD-ACTION-STATUS", "Purchase request not found.");
+                }
                 return NotFound(new
                 {
                     success = false,
@@ -93,6 +109,12 @@ namespace P2PApprovalSystem.Controllers
 
                 await _db.SaveChangesAsync();
 
+                if (isOutlook)
+                {
+                    Response.Headers.Append("CARD-ACTION-STATUS", "You are not authorized to process this request.");
+                    return ReturnAdaptiveCard(request, "UNAUTHORIZED", "Attention", "attention", $"Unauthorized user attempted to {dto.Decision} this request.");
+                }
+
                 return Ok(new
                 {
                     success = false,
@@ -107,6 +129,15 @@ namespace P2PApprovalSystem.Controllers
 
             if (request.Status != RequestStatus.Pending)
             {
+                if (isOutlook)
+                {
+                    var statusStr = request.Status == RequestStatus.Approved ? "APPROVED" : "REJECTED";
+                    var statusClr = request.Status == RequestStatus.Approved ? "Good" : "Attention";
+                    var statusStl = request.Status == RequestStatus.Approved ? "good" : "attention";
+                    Response.Headers.Append("CARD-ACTION-STATUS", $"Request is already processed ({statusStr.ToLower()}).");
+                    return ReturnAdaptiveCard(request, statusStr, statusClr, statusStl, request.Remarks ?? string.Empty);
+                }
+
                 return Ok(new
                 {
                     success = true,
@@ -119,9 +150,12 @@ namespace P2PApprovalSystem.Controllers
             // REJECT NEEDS REMARKS
             //---------------------------------------------------
 
-            if (dto.Decision == "Reject" &&
-                string.IsNullOrWhiteSpace(dto.Remarks))
+            if (dto.Decision == "Reject" && string.IsNullOrWhiteSpace(dto.Remarks))
             {
+                if (isOutlook)
+                {
+                    Response.Headers.Append("CARD-ACTION-STATUS", "Remarks are mandatory for rejection.");
+                }
                 return BadRequest(new
                 {
                     success = false,
@@ -133,11 +167,7 @@ namespace P2PApprovalSystem.Controllers
             // UPDATE REQUEST
             //---------------------------------------------------
 
-            request.Status =
-                dto.Decision == "Approve"
-                ? RequestStatus.Approved
-                : RequestStatus.Rejected;
-
+            request.Status = dto.Decision == "Approve" ? RequestStatus.Approved : RequestStatus.Rejected;
             request.ActionDate = DateTime.UtcNow;
             request.ActionByEmail = signedInEmail;
             request.Remarks = dto.Remarks;
@@ -150,9 +180,7 @@ namespace P2PApprovalSystem.Controllers
             _db.ApprovalHistories.Add(new ApprovalHistory
             {
                 RequestId = request.RequestId,
-                Action = dto.Decision == "Approve"
-                    ? HistoryAction.Approved
-                    : HistoryAction.Rejected,
+                Action = dto.Decision == "Approve" ? HistoryAction.Approved : HistoryAction.Rejected,
                 ActionByEmail = signedInEmail,
                 ActionByName = signedInName,
                 IpAddress = ip,
@@ -175,11 +203,51 @@ namespace P2PApprovalSystem.Controllers
 
             Console.WriteLine("SUCCESS");
 
+            if (isOutlook)
+            {
+                var statusStr = request.Status == RequestStatus.Approved ? "APPROVED" : "REJECTED";
+                var statusClr = request.Status == RequestStatus.Approved ? "Good" : "Attention";
+                var statusStl = request.Status == RequestStatus.Approved ? "good" : "attention";
+                Response.Headers.Append("CARD-ACTION-STATUS", $"Request {statusStr.ToLower()} successfully.");
+                return ReturnAdaptiveCard(request, statusStr, statusClr, statusStl, request.Remarks ?? string.Empty);
+            }
+
             return Ok(new
             {
                 success = true,
                 redirect = $"/Approval/Confirmation?requestId={request.RequestId}"
             });
+        }
+
+        private IActionResult ReturnAdaptiveCard(PurchaseRequest request, string statusText, string statusColor, string statusStyle, string remarks)
+        {
+            var originatorId = _config["AzureAd:OriginatorId"] ?? string.Empty;
+            var templatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "ApprovalStatusAdaptiveCardTemplate.json");
+
+            if (!System.IO.File.Exists(templatePath))
+            {
+                return BadRequest("Adaptive Card template not found.");
+            }
+
+            var cardJson = System.IO.File.ReadAllText(templatePath);
+            cardJson = cardJson
+                .Replace("{{OriginatorId}}", originatorId)
+                .Replace("{{StatusText}}", statusText)
+                .Replace("{{StatusColor}}", statusColor)
+                .Replace("{{StatusStyle}}", statusStyle)
+                .Replace("{{RequestId}}", request.RequestId)
+                .Replace("{{VendorName}}", request.VendorName)
+                .Replace("{{InvoiceNumber}}", request.InvoiceNumber)
+                .Replace("{{PurchaseOrderNumber}}", request.PurchaseOrderNumber)
+                .Replace("{{Amount}}", request.Amount.ToString("N2"))
+                .Replace("{{Currency}}", request.Currency)
+                .Replace("{{Department}}", request.Department)
+                .Replace("{{ActionByEmail}}", request.ActionByEmail ?? ApproverIdentity.ResolveSignedInEmail(User) ?? "Unknown")
+                .Replace("{{ActionDate}}", request.ActionDate?.ToString("dd-MMM-yyyy HH:mm") ?? DateTime.UtcNow.ToString("dd-MMM-yyyy HH:mm"))
+                .Replace("{{Remarks}}", remarks);
+
+            Response.Headers.Append("CARD-UPDATE-IN-BODY", "true");
+            return Content(cardJson, "application/json");
         }
     }
 }

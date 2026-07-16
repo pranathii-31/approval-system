@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using DotNetEnv;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Identity.Web;
@@ -16,11 +19,15 @@ var builder = WebApplication.CreateBuilder(args);
 // Secrets and connection strings are supplied via .env (see .env.example)
 // or standard ASP.NET Core environment variables / appsettings.json.
 // ---------------------------------------------------------------
-builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme)
+builder.Services.AddAuthentication(OpenIdConnectDefaults.AuthenticationScheme)
     .AddMicrosoftIdentityWebApp(builder.Configuration.GetSection("AzureAd"));
+
+builder.Services.AddAuthentication()
+    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"), JwtBearerDefaults.AuthenticationScheme);
+
 builder.Services.ConfigureApplicationCookie(options =>
 {
-options.AccessDeniedPath = "/Approval/Denied";
+    options.AccessDeniedPath = "/Approval/Denied";
 });
 
 builder.Services.AddAuthorization();

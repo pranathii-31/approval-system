@@ -1,0 +1,117 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.0",
+  "originator": "{{OriginatorId}}",
+  "body": [
+    {
+      "type": "Container",
+      "style": "emphasis",
+      "bleed": true,
+      "items": [
+        {
+          "type": "TextBlock",
+          "text": "PURCHASE REQUEST APPROVAL",
+          "weight": "Bolder",
+          "color": "Accent",
+          "size": "Medium",
+          "spacing": "None"
+        },
+        {
+          "type": "TextBlock",
+          "text": "PO Number: {{PurchaseOrderNumber}}",
+          "isSubtle": true,
+          "spacing": "None"
+        }
+      ]
+    },
+    {
+      "type": "Container",
+      "spacing": "Medium",
+      "items": [
+        {
+          "type": "FactSet",
+          "facts": [
+            {
+              "title": "Vendor:",
+              "value": "{{VendorName}}"
+            },
+            {
+              "title": "Invoice Number:",
+              "value": "{{InvoiceNumber}}"
+            },
+            {
+              "title": "PO Number:",
+              "value": "{{PurchaseOrderNumber}}"
+            },
+            {
+              "title": "Amount:",
+              "value": "{{Currency}} {{Amount}}"
+            },
+            {
+              "title": "Department:",
+              "value": "{{Department}}"
+            },
+            {
+              "title": "Requester:",
+              "value": "{{RequesterName}}"
+            },
+            {
+              "title": "Request Date:",
+              "value": "{{RequestDate}}"
+            },
+            {
+              "title": "Approver:",
+              "value": "{{ApproverEmail}}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.Http",
+      "title": "Approve",
+      "method": "POST",
+      "url": "{{BaseUrl}}/api/approval/action",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": "{\"requestId\": \"{{RequestId}}\", \"decision\": \"Approve\"}"
+    },
+    {
+      "type": "Action.ShowCard",
+      "title": "Reject",
+      "card": {
+        "type": "AdaptiveCard",
+        "body": [
+          {
+            "type": "Input.Text",
+            "id": "remarks",
+            "placeholder": "Provide remarks for rejection (mandatory)",
+            "isMultiline": true
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Http",
+            "title": "Confirm Reject",
+            "method": "POST",
+            "url": "{{BaseUrl}}/api/approval/action",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": "{\"requestId\": \"{{RequestId}}\", \"decision\": \"Reject\", \"remarks\": \"{{remarks.value}}\"}"
+          }
+        ]
+      }
+    }
+  ]
+}

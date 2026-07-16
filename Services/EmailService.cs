@@ -1,8 +1,12 @@
+using Microsoft.Graph;
+using Azure.Identity;
+using Microsoft.Graph.Models;
+using Microsoft.Graph.Users.Item.SendMail;
+using P2PApprovalSystem.Models;
+using System.Text.Json;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
-using MimeKit.Utils;
-using P2PApprovalSystem.Models;
 
 namespace P2PApprovalSystem.Services
 {
@@ -12,6 +16,7 @@ namespace P2PApprovalSystem.Services
         private readonly ILogger<EmailService> _logger;
         private readonly string _requestTemplatePath;
         private readonly string _confirmationTemplatePath;
+        private readonly string _cardTemplatePath;
 
         public EmailService(IConfiguration config, ILogger<EmailService> logger)
         {
@@ -19,31 +24,15 @@ namespace P2PApprovalSystem.Services
             _logger = logger;
             _requestTemplatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "ApprovalEmailTemplate.html");
             _confirmationTemplatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "ApprovalConfirmationEmailTemplate.html");
+            _cardTemplatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "ApprovalAdaptiveCardTemplate.json");
         }
 
         public async Task<(string MessageId, string Subject)> SendApprovalRequestEmailAsync(PurchaseRequest request)
         {
-            Console.WriteLine("========== EMAIL SERVICE ==========");
+            Console.WriteLine("========== EMAIL SERVICE (GRAPH) ==========");
 
             var baseUrl = _config["AppSettings:BaseUrl"]!.TrimEnd('/');
-
-            var approveUrl =
-                $"{baseUrl}/Approval/Review?requestId={request.RequestId}&decision=Approve";
-
-            var rejectUrl =
-                $"{baseUrl}/Approval/Review?requestId={request.RequestId}&decision=Reject";
-
-            Console.WriteLine("Approve URL:");
-            Console.WriteLine(approveUrl);
-
-            Console.WriteLine("Reject URL:");
-            Console.WriteLine(rejectUrl);
-
-            Console.WriteLine("Template Path:");
-            Console.WriteLine(_requestTemplatePath);
-
-            Console.WriteLine("Template Exists:");
-            Console.WriteLine(File.Exists(_requestTemplatePath));
+            var originatorId = _config["AzureAd:OriginatorId"] ?? string.Empty;
 
             var html = await File.ReadAllTextAsync(_requestTemplatePath);
 
@@ -57,29 +46,57 @@ namespace P2PApprovalSystem.Services
                 .Replace("{{Department}}", request.Department)
                 .Replace("{{RequesterName}}", request.RequesterName)
                 .Replace("{{RequestDate}}", request.RequestDate.ToString("dd-MMM-yyyy HH:mm"))
-                .Replace("{{ApproverEmail}}", request.ApproverEmail)
-                .Replace("{{ApproveUrl}}", approveUrl)
-                .Replace("{{RejectUrl}}", rejectUrl);
+                .Replace("{{ApproverEmail}}", request.ApproverEmail);
 
-            var fromAddress = MailboxAddress.Parse(_config["Smtp:FromAddress"]!);
+            // Load and build Adaptive Card JSON
+            var cardJson = await File.ReadAllTextAsync(_cardTemplatePath);
+            cardJson = cardJson
+                .Replace("{{OriginatorId}}", originatorId)
+                .Replace("{{BaseUrl}}", baseUrl)
+                .Replace("{{RequestId}}", request.RequestId)
+                .Replace("{{VendorName}}", request.VendorName)
+                .Replace("{{InvoiceNumber}}", request.InvoiceNumber)
+                .Replace("{{PurchaseOrderNumber}}", request.PurchaseOrderNumber)
+                .Replace("{{Amount}}", request.Amount.ToString("N2"))
+                .Replace("{{Currency}}", request.Currency)
+                .Replace("{{Department}}", request.Department)
+                .Replace("{{RequesterName}}", request.RequesterName)
+                .Replace("{{RequestDate}}", request.RequestDate.ToString("dd-MMM-yyyy HH:mm"))
+                .Replace("{{ApproverEmail}}", request.ApproverEmail);
+
+            // Inject Adaptive Card JSON into HTML Head
+            var scriptBlock = $"\n<script type=\"application/adaptivecard+json\">\n{cardJson}\n</script>\n";
+            if (html.Contains("</head>"))
+            {
+                html = html.Replace("</head>", $"{scriptBlock}</head>");
+            }
+            else
+            {
+                html = scriptBlock + html;
+            }
+
             var subject = BuildApprovalRequestSubject(request);
+            var messageId = $"<{Guid.NewGuid()}@p2papproval-system.local>";
 
-            var message = new MimeMessage();
+            try
+            {
+                await SendGraphEmailAsync(subject, html, request.ApproverEmail);
+                _logger.LogInformation(
+                    "Approval Adaptive Card email sent via Graph for RequestId {RequestId} to {Approver}",
+                    request.RequestId,
+                    request.ApproverEmail);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Microsoft Graph API call failed. Falling back to SMTP sending. Error: {Message}", ex.Message);
+                await SendSmtpEmailAsync(subject, html, request.ApproverEmail);
+                _logger.LogInformation(
+                    "Approval Adaptive Card email sent via SMTP (Fallback) for RequestId {RequestId} to {Approver}",
+                    request.RequestId,
+                    request.ApproverEmail);
+            }
 
-            message.From.Add(fromAddress);
-            message.To.Add(MailboxAddress.Parse(request.ApproverEmail));
-            message.Subject = subject;
-            message.MessageId = MimeUtils.GenerateMessageId("p2papproval-system.local");
-            message.Body = new TextPart(MimeKit.Text.TextFormat.Html) { Text = html };
-
-            await SendMessageAsync(message, request.ApproverEmail);
-
-            _logger.LogInformation(
-                "Approval email sent for RequestId {RequestId} to {Approver}",
-                request.RequestId,
-                request.ApproverEmail);
-
-            return (message.MessageId, subject);
+            return (messageId, subject);
         }
 
         public async Task SendApprovalConfirmationEmailAsync(PurchaseRequest request)
@@ -120,32 +137,31 @@ namespace P2PApprovalSystem.Services
                 .Replace("{{ActionDate}}", request.ActionDate?.ToString("dd-MMM-yyyy HH:mm") ?? string.Empty)
                 .Replace("{{RemarksRow}}", remarksRow);
 
-            var fromAddress = MailboxAddress.Parse(_config["Smtp:FromAddress"]!);
             var originalSubject = string.IsNullOrWhiteSpace(request.ApprovalEmailSubject)
                 ? BuildApprovalRequestSubject(request)
                 : request.ApprovalEmailSubject;
 
-            var message = new MimeMessage();
+            var subject = BuildReplySubject(originalSubject);
 
-            message.From.Add(fromAddress);
-            message.To.Add(MailboxAddress.Parse(request.ApproverEmail));
-            message.Subject = BuildReplySubject(originalSubject);
-            message.MessageId = MimeUtils.GenerateMessageId("p2papproval-system.local");
-            message.Body = new TextPart(MimeKit.Text.TextFormat.Html) { Text = html };
-
-            if (!string.IsNullOrWhiteSpace(request.ApprovalEmailMessageId))
+            try
             {
-                message.InReplyTo = request.ApprovalEmailMessageId;
-                message.References.Add(request.ApprovalEmailMessageId);
+                await SendGraphEmailAsync(subject, html, request.ApproverEmail);
+                _logger.LogInformation(
+                    "Confirmation email sent via Graph for RequestId {RequestId} to {Approver} ({Status})",
+                    request.RequestId,
+                    request.ApproverEmail,
+                    statusText);
             }
-
-            await SendMessageAsync(message, request.ApproverEmail);
-
-            _logger.LogInformation(
-                "Confirmation email sent in thread for RequestId {RequestId} to {Approver} ({Status})",
-                request.RequestId,
-                request.ApproverEmail,
-                statusText);
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Microsoft Graph API call failed. Falling back to SMTP sending. Error: {Message}", ex.Message);
+                await SendSmtpEmailAsync(subject, html, request.ApproverEmail);
+                _logger.LogInformation(
+                    "Confirmation email sent via SMTP (Fallback) for RequestId {RequestId} to {Approver} ({Status})",
+                    request.RequestId,
+                    request.ApproverEmail,
+                    statusText);
+            }
         }
 
         private static string BuildApprovalRequestSubject(PurchaseRequest request) =>
@@ -160,7 +176,46 @@ namespace P2PApprovalSystem.Services
                 : $"Re: {trimmed}";
         }
 
-        private async Task SendMessageAsync(MimeMessage message, string recipientEmail)
+        private async Task SendGraphEmailAsync(string subject, string htmlContent, string recipientEmail)
+        {
+            var tenantId = _config["AzureAd:TenantId"];
+            var clientId = _config["AzureAd:ClientId"];
+            var clientSecret = _config["AzureAd:ClientSecret"];
+            var senderEmail = _config["AzureAd:SenderEmail"] ?? _config["Smtp:Username"]!;
+
+            var credential = new ClientSecretCredential(tenantId, clientId, clientSecret);
+            var graphClient = new GraphServiceClient(credential);
+
+            var message = new Message
+            {
+                Subject = subject,
+                Body = new ItemBody
+                {
+                    ContentType = BodyType.Html,
+                    Content = htmlContent
+                },
+                ToRecipients = new List<Recipient>
+                {
+                    new Recipient
+                    {
+                        EmailAddress = new EmailAddress
+                        {
+                            Address = recipientEmail
+                        }
+                    }
+                }
+            };
+
+            var requestBody = new SendMailPostRequestBody
+            {
+                Message = message,
+                SaveToSentItems = true
+            };
+
+            await graphClient.Users[senderEmail].SendMail.PostAsync(requestBody);
+        }
+
+        private async Task SendSmtpEmailAsync(string subject, string htmlContent, string recipientEmail)
         {
             using var client = new SmtpClient();
 
@@ -168,49 +223,23 @@ namespace P2PApprovalSystem.Services
             var port = int.Parse(_config["Smtp:Port"] ?? "587");
             var useSsl = bool.Parse(_config["Smtp:UseStartTls"] ?? "true");
 
-            Console.WriteLine("SMTP HOST : " + host);
-            Console.WriteLine("SMTP PORT : " + port);
-            Console.WriteLine("SMTP USER : " + _config["Smtp:Username"]);
-            Console.WriteLine("MAIL TO   : " + recipientEmail);
-            Console.WriteLine("SUBJECT   : " + message.Subject);
-            Console.WriteLine("MESSAGE-ID: " + message.MessageId);
-            Console.WriteLine("IN-REPLY  : " + message.InReplyTo);
+            await client.ConnectAsync(
+                host,
+                port,
+                useSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto);
 
-            try
-            {
-                Console.WriteLine("Connecting SMTP...");
-                await client.ConnectAsync(
-                    host,
-                    port,
-                    useSsl
-                        ? SecureSocketOptions.StartTls
-                        : SecureSocketOptions.Auto);
+            await client.AuthenticateAsync(
+                _config["Smtp:Username"],
+                _config["Smtp:Password"]);
 
-                Console.WriteLine("Connected.");
+            var message = new MimeMessage();
+            message.From.Add(MailboxAddress.Parse(_config["Smtp:FromAddress"]!));
+            message.To.Add(MailboxAddress.Parse(recipientEmail));
+            message.Subject = subject;
+            message.Body = new TextPart(MimeKit.Text.TextFormat.Html) { Text = htmlContent };
 
-                Console.WriteLine("Authenticating...");
-                await client.AuthenticateAsync(
-                    _config["Smtp:Username"],
-                    _config["Smtp:Password"]);
-
-                Console.WriteLine("Authenticated.");
-
-                Console.WriteLine("Sending Email...");
-                await client.SendAsync(message);
-
-                Console.WriteLine("Email Sent.");
-
-                await client.DisconnectAsync(true);
-
-                Console.WriteLine("SMTP Disconnected.");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("SMTP ERROR");
-                Console.WriteLine(ex.ToString());
-
-                throw;
-            }
+            await client.SendAsync(message);
+            await client.DisconnectAsync(true);
         }
     }
 }
