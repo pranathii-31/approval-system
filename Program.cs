@@ -7,6 +7,10 @@ using Microsoft.Identity.Web;
 using Microsoft.Identity.Web.UI;
 using P2PApprovalSystem.Data;
 using P2PApprovalSystem.Services;
+using Microsoft.Bot.Builder;
+using Microsoft.Bot.Builder.Integration.AspNet.Core;
+using Microsoft.Bot.Connector.Authentication;
+using P2PApprovalSystem.Bots;
 
 // Load .env into environment variables (if present). ASP.NET Core's
 // default configuration picks these up and overrides appsettings.json.
@@ -34,6 +38,11 @@ builder.Services.AddAuthorization();
 builder.Services.AddControllersWithViews()
     .AddMicrosoftIdentityUI();
 
+// Register Bot Framework Services
+builder.Services.AddSingleton<BotFrameworkAuthentication, ConfigurationBotFrameworkAuthentication>();
+builder.Services.AddSingleton<IBotFrameworkHttpAdapter, AdapterWithErrorHandler>();
+builder.Services.AddTransient<IBot, TeamsApprovalBot>();
+
 // EF Core + MySQL (Pomelo)
 var connectionString = builder.Configuration.GetConnectionString("MySql");
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -41,6 +50,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 // Email service (SMTP via MailKit)
 builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddScoped<IApprovalService, ApprovalService>();
 
 // Redirect unauthenticated/forbidden users to a friendly page
 builder.Services.ConfigureApplicationCookie(options =>

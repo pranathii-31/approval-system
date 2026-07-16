@@ -16,14 +16,12 @@ namespace P2PApprovalSystem.Controllers
     [Route("api/approval")]
     public class ApprovalApiController : ControllerBase
     {
-        private readonly AppDbContext _db;
-        private readonly IEmailService _emailService;
+        private readonly IApprovalService _approvalService;
         private readonly IConfiguration _config;
 
-        public ApprovalApiController(AppDbContext db, IEmailService emailService, IConfiguration config)
+        public ApprovalApiController(IApprovalService approvalService, IConfiguration config)
         {
-            _db = db;
-            _emailService = emailService;
+            _approvalService = approvalService;
             _config = config;
         }
 
@@ -35,8 +33,8 @@ namespace P2PApprovalSystem.Controllers
             Console.WriteLine($"Request  : {dto.RequestId}");
 
             var signedInEmail = ApproverIdentity.ResolveSignedInEmail(User);
-            var signedInName = User.FindFirstValue(ClaimTypes.Name) ?? signedInEmail;
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var signedInName = User.FindFirstValue(ClaimTypes.Name) ?? signedInEmail ?? "Unknown";
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
 
             Console.WriteLine($"Logged In : {signedInEmail}");
 
@@ -57,64 +55,30 @@ namespace P2PApprovalSystem.Controllers
                 });
             }
 
-            if (dto.Decision != "Approve" && dto.Decision != "Reject")
+            var result = await _approvalService.ProcessActionAsync(dto.RequestId, dto.Decision, dto.Remarks, signedInEmail, signedInName, ip);
+
+            if (result.PurchaseRequest == null)
             {
                 if (isOutlook)
                 {
-                    Response.Headers.Append("CARD-ACTION-STATUS", "Invalid action.");
+                    Response.Headers.Append("CARD-ACTION-STATUS", result.Message);
                 }
-                return BadRequest(new
+                if (result.IsNotFound)
                 {
-                    success = false,
-                    message = "Invalid action."
-                });
+                    return NotFound(new { success = false, message = result.Message });
+                }
+                return BadRequest(new { success = false, message = result.Message });
             }
 
-            var request = await _db.PurchaseRequests
-                .FirstOrDefaultAsync(x => x.RequestId == dto.RequestId);
+            var request = result.PurchaseRequest;
 
-            if (request == null)
+            if (result.IsUnauthorized)
             {
-                if (isOutlook)
-                {
-                    Response.Headers.Append("CARD-ACTION-STATUS", "Purchase request not found.");
-                }
-                return NotFound(new
-                {
-                    success = false,
-                    message = "Purchase request not found."
-                });
-            }
-
-            Console.WriteLine($"Approver  : {request.ApproverEmail}");
-            Console.WriteLine($"emailMatch: {ApproverIdentity.EmailsMatch(request.ApproverEmail, signedInEmail)}");
-
-            //---------------------------------------------------
-            // AUTHORIZATION
-            //---------------------------------------------------
-
-            if (!ApproverIdentity.EmailsMatch(request.ApproverEmail, signedInEmail))
-            {
-                Console.WriteLine("UNAUTHORIZED USER");
-
-                _db.ApprovalHistories.Add(new ApprovalHistory
-                {
-                    RequestId = request.RequestId,
-                    Action = HistoryAction.InvalidAttempt,
-                    ActionByEmail = signedInEmail,
-                    ActionByName = signedInName,
-                    IpAddress = ip,
-                    Remarks = $"Unauthorized user attempted to {dto.Decision} this request."
-                });
-
-                await _db.SaveChangesAsync();
-
                 if (isOutlook)
                 {
                     Response.Headers.Append("CARD-ACTION-STATUS", "You are not authorized to process this request.");
                     return ReturnAdaptiveCard(request, "UNAUTHORIZED", "Attention", "attention", $"Unauthorized user attempted to {dto.Decision} this request.");
                 }
-
                 return Ok(new
                 {
                     success = false,
@@ -123,11 +87,7 @@ namespace P2PApprovalSystem.Controllers
                 });
             }
 
-            //---------------------------------------------------
-            // ALREADY PROCESSED
-            //---------------------------------------------------
-
-            if (request.Status != RequestStatus.Pending)
+            if (result.IsAlreadyProcessed)
             {
                 if (isOutlook)
                 {
@@ -137,7 +97,6 @@ namespace P2PApprovalSystem.Controllers
                     Response.Headers.Append("CARD-ACTION-STATUS", $"Request is already processed ({statusStr.ToLower()}).");
                     return ReturnAdaptiveCard(request, statusStr, statusClr, statusStl, request.Remarks ?? string.Empty);
                 }
-
                 return Ok(new
                 {
                     success = true,
@@ -146,11 +105,7 @@ namespace P2PApprovalSystem.Controllers
                 });
             }
 
-            //---------------------------------------------------
-            // REJECT NEEDS REMARKS
-            //---------------------------------------------------
-
-            if (dto.Decision == "Reject" && string.IsNullOrWhiteSpace(dto.Remarks))
+            if (result.RemarksMandatory)
             {
                 if (isOutlook)
                 {
@@ -163,42 +118,13 @@ namespace P2PApprovalSystem.Controllers
                 });
             }
 
-            //---------------------------------------------------
-            // UPDATE REQUEST
-            //---------------------------------------------------
-
-            request.Status = dto.Decision == "Approve" ? RequestStatus.Approved : RequestStatus.Rejected;
-            request.ActionDate = DateTime.UtcNow;
-            request.ActionByEmail = signedInEmail;
-            request.Remarks = dto.Remarks;
-            request.UpdatedAt = DateTime.UtcNow;
-
-            //---------------------------------------------------
-            // HISTORY
-            //---------------------------------------------------
-
-            _db.ApprovalHistories.Add(new ApprovalHistory
+            if (!result.Success)
             {
-                RequestId = request.RequestId,
-                Action = dto.Decision == "Approve" ? HistoryAction.Approved : HistoryAction.Rejected,
-                ActionByEmail = signedInEmail,
-                ActionByName = signedInName,
-                IpAddress = ip,
-                Remarks = string.IsNullOrWhiteSpace(dto.Remarks)
-                    ? $"Request {dto.Decision.ToLower()}d via email."
-                    : dto.Remarks
-            });
-
-            await _db.SaveChangesAsync();
-
-            try
-            {
-                await _emailService.SendApprovalConfirmationEmailAsync(request);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("CONFIRMATION EMAIL ERROR");
-                Console.WriteLine(ex.ToString());
+                if (isOutlook)
+                {
+                    Response.Headers.Append("CARD-ACTION-STATUS", result.Message);
+                }
+                return BadRequest(new { success = false, message = result.Message });
             }
 
             Console.WriteLine("SUCCESS");

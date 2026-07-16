@@ -1,0 +1,79 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "Container",
+      "style": "{{StatusStyle}}",
+      "bleed": true,
+      "items": [
+        {
+          "type": "TextBlock",
+          "text": "TEAMS PURCHASE REQUEST {{StatusText}}",
+          "weight": "Bolder",
+          "color": "{{StatusColor}}",
+          "size": "Medium",
+          "spacing": "None"
+        },
+        {
+          "type": "TextBlock",
+          "text": "PO Number: {{PurchaseOrderNumber}}",
+          "isSubtle": true,
+          "spacing": "None"
+        }
+      ]
+    },
+    {
+      "type": "Container",
+      "spacing": "Medium",
+      "items": [
+        {
+          "type": "FactSet",
+          "facts": [
+            {
+              "title": "Vendor:",
+              "value": "{{VendorName}}"
+            },
+            {
+              "title": "Invoice Number:",
+              "value": "{{InvoiceNumber}}"
+            },
+            {
+              "title": "PO Number:",
+              "value": "{{PurchaseOrderNumber}}"
+            },
+            {
+              "title": "Amount:",
+              "value": "{{Currency}} {{Amount}}"
+            },
+            {
+              "title": "Department:",
+              "value": "{{Department}}"
+            },
+            {
+              "title": "Requester:",
+              "value": "{{RequesterName}}"
+            },
+            {
+              "title": "Status:",
+              "value": "{{StatusText}}"
+            },
+            {
+              "title": "Processed By:",
+              "value": "{{ActionByEmail}}"
+            },
+            {
+              "title": "Action Date:",
+              "value": "{{ActionDate}}"
+            },
+            {
+              "title": "Remarks:",
+              "value": "{{Remarks}}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
